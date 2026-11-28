@@ -58,9 +58,14 @@ def compute_attack_metrics(
     unique_candidates = sum(1 for group in database.values() if len(group) == 1)
     total_candidates = sum(len(group) for group in database.values())
 
-    # Spec §4.13, step 5.
+    # Spec §4.13, step 5, with the query count and the random baseline 1/|C|
+    # that privacy_results reports next to the three metrics (Spec §5.7).
     return AttackMetrics(
-        average_top1, average_tie_size, unique_candidates / total_candidates
+        query_count=len(results),
+        top1=average_top1,
+        random_baseline=1 / total_candidates,
+        average_tie_size=average_tie_size,
+        unique_share=unique_candidates / total_candidates,
     )
 
 

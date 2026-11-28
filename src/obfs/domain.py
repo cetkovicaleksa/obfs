@@ -60,8 +60,12 @@ class AttackResult:
 
 @dataclass(frozen=True)
 class AttackMetrics:
-    # Spec §4.13, IZRAČUNAJ_METRIKE_NAPADA output.
-    average_top1: float
+    # Spec §4.13, IZRAČUNAJ_METRIKE_NAPADA output, as privacy_results reports
+    # it (Spec §5.7): top1 is the average top-1 credit over query_count
+    # queries, random_baseline is 1/|C| (Spec §3.4).
+    query_count: int
+    top1: float
+    random_baseline: float
     average_tie_size: float
     unique_share: float
 
