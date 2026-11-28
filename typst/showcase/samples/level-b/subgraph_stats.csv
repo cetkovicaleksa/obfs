@@ -1,0 +1,3 @@
+subgraph,center,num_vertices,num_edges,avg_degree,max_degree
+bitcoin_alpha,242,200,1076,10.76,119
+facebook,40,200,1371,13.71,199

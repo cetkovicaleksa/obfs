@@ -1,0 +1,12 @@
+[
+  {"dataset": "chain", "mode": "naive", "fingerprint": [2, 3, 3, 3, 2], "sources": [0, 4]},
+  {"dataset": "chain", "mode": "naive", "fingerprint": [3, 2, 3, 3, 2], "sources": [1]},
+  {"dataset": "chain", "mode": "naive", "fingerprint": [3, 3, 3, 2, 2], "sources": [2]},
+  {"dataset": "chain", "mode": "naive", "fingerprint": [3, 3, 2, 3, 2], "sources": [3]},
+  {"dataset": "chain", "mode": "mitigated", "fingerprint": [3, 3, 3, 3, 3], "sources": [0, 1, 2, 3, 4]},
+  {"dataset": "star", "mode": "naive", "fingerprint": [5, 2, 2, 2, 2], "sources": [0]},
+  {"dataset": "star", "mode": "naive", "fingerprint": [2, 5, 2, 2, 2], "sources": [1, 2, 3, 4]},
+  {"dataset": "star", "mode": "mitigated", "fingerprint": [5, 5, 5, 5, 5], "sources": [0, 1, 2, 3, 4]},
+  {"dataset": "cycle", "mode": "naive", "fingerprint": [3, 3, 3, 3, 3], "sources": [0, 1, 2, 3, 4]},
+  {"dataset": "cycle", "mode": "mitigated", "fingerprint": [3, 3, 3, 3, 3], "sources": [0, 1, 2, 3, 4]}
+]

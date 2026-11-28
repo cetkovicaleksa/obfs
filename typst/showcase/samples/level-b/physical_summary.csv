@@ -1,0 +1,5 @@
+subgraph,mode,query_count,correct_share,median_elapsed_ms,avg_stash,max_stash,errors
+bitcoin_alpha,naive,30,1.0,507.335,1.278486394557823,6,0
+bitcoin_alpha,mitigated,30,1.0,5091.0615,1.2672583333333334,6,0
+facebook,naive,30,1.0,619.645,1.2700543847722636,5,0
+facebook,mitigated,30,1.0,8515.492999999999,1.2673225,6,0

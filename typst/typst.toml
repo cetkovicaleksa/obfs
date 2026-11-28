@@ -1,0 +1,9 @@
+[package]
+name = "obfs"
+version = "0.1.0"
+compiler = "0.15.0"
+entrypoint = "lib.typ"
+authors = ["Алекса Ћетковић <cetkovic.sv77.2022@uns.ac.rs>"]
+license = "MIT"
+description = "Tables, charts and thesis layout for the obfs results."
+exclude = ["showcase"]

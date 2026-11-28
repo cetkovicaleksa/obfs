@@ -1,0 +1,28 @@
+{
+  "experiment": "level-b",
+  "command": "python -m obfs.runner level-b",
+  "started": "2026-11-28T20:36:59Z",
+  "duration_s": 0.25937520599836716,
+  "config": {
+    "master_seed": 2027,
+    "z": 4,
+    "dummy_pool_size": 64,
+    "stash_limit": 256,
+    "full_graph_sources": 100,
+    "physical_subgraph_size": 200,
+    "physical_sources": 10,
+    "measured_repetitions": 3
+  },
+  "block_format": {
+    "block_id_bytes": 8,
+    "payload_bytes": 64,
+    "nonce_bytes": 12,
+    "tag_bytes": 16
+  },
+  "environment": {
+    "obfs": "0.1.0",
+    "python": "3.12.15",
+    "cryptography": "50.0.2",
+    "platform": "Linux-6.1.155-x86_64-with-glibc2.43"
+  }
+}

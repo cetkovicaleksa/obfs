@@ -1,0 +1,3 @@
+subgraph,num_blocks,num_leaves,depth,bucket_record_bytes,bytes_per_access
+bitcoin_alpha,2416,4096,12,316,8216
+facebook,3006,4096,12,316,8216

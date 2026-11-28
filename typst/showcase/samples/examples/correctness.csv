@@ -1,0 +1,10 @@
+dataset,mode,query_count,correct_share,burst_share,errors
+chain,plaintext,5,1.0,1.0,0
+chain,naive,5,1.0,1.0,0
+chain,mitigated,5,1.0,1.0,0
+star,plaintext,5,1.0,1.0,0
+star,naive,5,1.0,1.0,0
+star,mitigated,5,1.0,1.0,0
+cycle,plaintext,5,1.0,1.0,0
+cycle,naive,5,1.0,1.0,0
+cycle,mitigated,5,1.0,1.0,0
