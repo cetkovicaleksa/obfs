@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Self
+from typing import Literal, Self
 
 # Vertex ID. In a dataset file it is the original ID; after loading it is
 # remapped to 0..n-1 (Spec §4.2, step 5).
@@ -68,6 +68,20 @@ class AttackMetrics:
     random_baseline: float
     average_tie_size: float
     unique_share: float
+
+
+# How the graph is stored and read (Spec §1.2).
+type Mode = Literal["plaintext", "naive", "mitigated"]
+
+
+@dataclass(frozen=True)
+class CostMetrics:
+    # Spec §5.7, cost_results: the cost of one query by the formulas of §5.6.
+    logical_accesses: int
+    dummy_accesses: int
+    dummy_ratio: float
+    bytes_per_access: int
+    query_bandwidth: int
 
 
 # ID of a logical ORAM block. HEADER blocks use the vertex ID, SLOT and DUMMY
