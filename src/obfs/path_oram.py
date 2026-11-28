@@ -28,18 +28,22 @@ class StashOverflowError(Exception):
     pass
 
 
-# Spec §4.5: the smallest power of two >= N leaves, depth L.
-def _tree_shape(num_blocks: int) -> tuple[int, int]:
+# Spec §4.5 and §5.6, num_leaves and L: the smallest power of two >= N
+# leaves, depth L.
+def tree_shape(num_blocks: int) -> tuple[int, int]:
     num_leaves = 1 << (num_blocks - 1).bit_length()
     return num_leaves, num_leaves.bit_length() - 1
 
 
-# Spec §5.6, bytes_per_ORAM_access: the path read and written back, each
-# bucket record a nonce, Z serialized positions and a tag.
+# Spec §5.6, bucket_record_bytes: a nonce, Z serialized positions and a tag.
+def bucket_record_bytes(z: int = 4) -> int:
+    return NONCE_BYTES + z * POSITION_BYTES + TAG_BYTES
+
+
+# Spec §5.6, bytes_per_ORAM_access: the path read and written back.
 def bytes_per_access(num_blocks: int, z: int = 4) -> int:
-    _, depth = _tree_shape(num_blocks)
-    bucket_record_bytes = NONCE_BYTES + z * POSITION_BYTES + TAG_BYTES
-    return 2 * (depth + 1) * bucket_record_bytes
+    _, depth = tree_shape(num_blocks)
+    return 2 * (depth + 1) * bucket_record_bytes(z)
 
 
 # Spec §4.6, function PUTANJA_DO_LISTA. Buckets are numbered in heap order:
@@ -96,7 +100,7 @@ class PathORAM:
         self.debug = debug
         self.key = generate_key()
 
-        self.num_leaves, self.depth = _tree_shape(len(blocks))
+        self.num_leaves, self.depth = tree_shape(len(blocks))
 
         # Spec §4.8, steps 1-2.
         num_buckets = 2 * self.num_leaves - 1
