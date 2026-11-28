@@ -93,9 +93,9 @@ def test_attack_query_rejects_unknown_fingerprint(chain: Adjacency) -> None:
 @pytest.mark.parametrize(
     ("graph", "metrics"),
     [
-        ("chain", AttackMetrics(0.8, 1.4, 0.6)),
-        ("star", AttackMetrics(0.4, 3.4, 0.2)),
-        ("cycle", AttackMetrics(0.2, 5.0, 0.0)),
+        ("chain", AttackMetrics(5, 0.8, 0.2, 1.4, 0.6)),
+        ("star", AttackMetrics(5, 0.4, 0.2, 3.4, 0.2)),
+        ("cycle", AttackMetrics(5, 0.2, 0.2, 5.0, 0.0)),
     ],
 )
 def test_naive_metrics_over_all_sources(
@@ -132,7 +132,7 @@ def test_attack_on_engine_output(star: Adjacency) -> None:
 
     assert naive[0] == AttackResult([0], 1, 1.0)
     assert astuple(compute_attack_metrics(mitigated, mitigated_db)) == pytest.approx(
-        (1 / len(star), len(star), 0.0)
+        (len(star), 1 / len(star), 1 / len(star), len(star), 0.0)
     )
 
 
