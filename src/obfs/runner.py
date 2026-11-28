@@ -1,6 +1,64 @@
-from .domain import CostMetrics, GraphStats, Mode
+import argparse
+import csv
+import json
+import platform
+import random
+import sys
+import time
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+from .attack import (
+    attack_query,
+    build_fingerprint_database,
+    compute_attack_metrics,
+    count_tie_sizes,
+    select_test_sources,
+)
+from .bfs_plain import bfs
+from .block_codec import BLOCK_ID_BYTES, PAYLOAD_BYTES, POSITION_BYTES
+from .crypto import NONCE_BYTES, TAG_BYTES
+from .datasets import SnapGraph, snap
+from .domain import (
+    Adjacency,
+    AttackMetrics,
+    BfsResult,
+    Burst,
+    CostMetrics,
+    FingerprintDatabase,
+    GraphStats,
+    Mode,
+)
+from .path_oram import bucket_record_bytes, bytes_per_access, tree_shape
 
 MODES: tuple[Mode, ...] = ("plaintext", "naive", "mitigated")
+
+# Full graphs of Level A, in the order they are run (Spec §6.2, steps 4-5).
+FULL_GRAPHS: tuple[SnapGraph, ...] = ("bitcoin_alpha", "facebook")
+
+# Queries of each graph whose traces are saved (Spec §5.7, trace_samples).
+TRACE_SAMPLES = 3
+
+# One record of a results file, and the records of every file by its name.
+type Row = dict[str, Any]
+type Tables = dict[str, list[Row]]
+
+
+# Spec Appendix A. payload_bytes and block_id_bytes are fixed by the block
+# format (block_codec).
+@dataclass(frozen=True)
+class Config:
+    master_seed: int = 2027
+    z: int = 4
+    dummy_pool_size: int = 64
+    stash_limit: int = 256
+    full_graph_sources: int = 100
+    physical_subgraph_size: int = 200
+    physical_sources: int = 10
+    measured_repetitions: int = 3
 
 
 # Spec §5.3, steps 4-7, and §5.6: the cost of one query. bytes_per_access is
@@ -23,3 +81,224 @@ def query_cost(stats: GraphStats, mode: Mode, bytes_per_access: int) -> CostMetr
         bytes_per_access=bytes_per_access,
         query_bandwidth=logical_accesses * bytes_per_access,
     )
+
+
+# The bursts the server sees for a query whose reference BFS is given, without
+# running the ORAM (Spec §5.3, step 8): the engines read 1 + deg(u) blocks per
+# processed vertex, or 1 + B with the budget (Spec §4.12).
+def observed_bursts(reference: BfsResult, mode: Mode, budget: int) -> list[Burst]:
+    if mode == "mitigated":
+        return [1 + budget] * len(reference.order)
+    return reference.burst_lengths
+
+
+# Spec §5.6: the Path ORAM tree that holds num_blocks blocks.
+def tree_row(num_blocks: int, z: int) -> Row:
+    num_leaves, depth = tree_shape(num_blocks)
+    return {
+        "num_blocks": num_blocks,
+        "num_leaves": num_leaves,
+        "depth": depth,
+        "bucket_record_bytes": bucket_record_bytes(z),
+        "bytes_per_access": bytes_per_access(num_blocks, z),
+    }
+
+
+# Spec §5.3: Level A on one full graph. Returns the records of every Level A
+# file (results/README.md).
+def level_a(
+    dataset: str, adjacency: Adjacency, stats: GraphStats, config: Config
+) -> Tables:
+    key: Row = {"dataset": dataset}
+    v, budget = stats.num_vertices, stats.max_degree
+
+    # Spec §5.3, step 1.
+    graph_stats = [key | asdict(stats)]
+
+    # Spec §5.6: the tree the full graph would need.
+    num_blocks = v + 2 * stats.num_edges + config.dummy_pool_size
+    tree_params = [key | tree_row(num_blocks, config.z)]
+
+    # Spec §5.3, step 2. The mitigated database is built the same way from
+    # F_mitigated (Spec §3.2).
+    databases: dict[Mode, FingerprintDatabase] = {
+        "naive": build_fingerprint_database(adjacency),
+        "mitigated": build_fingerprint_database(adjacency, budget),
+    }
+
+    # Spec §5.3, step 3.
+    rng = random.Random(config.master_seed)
+    sources = select_test_sources(adjacency, rng, config.full_graph_sources)
+    references = [bfs(adjacency, s) for s in sources]
+    samples = sorted({0, len(sources) // 2, len(sources) - 1})[:TRACE_SAMPLES]
+
+    # Plaintext shows the server the vertices themselves, so the source is
+    # known without an attack (Spec §3.4, §5.3 table).
+    privacy_results = [
+        key
+        | {"mode": "plaintext"}
+        | asdict(AttackMetrics(len(sources), 1.0, 1 / v, 1.0, 1.0))
+    ]
+    attack_queries: list[Row] = []
+    tie_sizes: list[Row] = []
+    trace_samples: list[Row] = [
+        # Spec §4.12, PLAINTEXT_BFS, step 3: the plaintext trace also has the
+        # identity of every processed vertex.
+        key
+        | {
+            "query_id": query_id,
+            "mode": "plaintext",
+            "burst_lengths": references[query_id].burst_lengths,
+            "vertices": references[query_id].order,
+        }
+        for query_id in samples
+    ]
+
+    for mode, database in databases.items():
+        observed = [
+            observed_bursts(reference, mode, budget) for reference in references
+        ]
+        results = [attack_query(bursts, database) for bursts in observed]
+        privacy_results.append(
+            key | {"mode": mode} | asdict(compute_attack_metrics(results, database))
+        )
+        attack_queries += [
+            key
+            | {
+                "mode": mode,
+                "query_id": query_id,
+                "source": s,
+                "degree": len(adjacency[s]),
+                "tie_size": result.tie_size,
+                "top1_credit": result.top1_credit,
+            }
+            for query_id, (s, result) in enumerate(zip(sources, results, strict=True))
+        ]
+        tie_sizes += [
+            key
+            | {
+                "mode": mode,
+                "tie_size": t,
+                "group_count": groups,
+                "candidate_count": t * groups,
+            }
+            for t, groups in count_tie_sizes(database).items()
+        ]
+        # The server does not see which vertices an ORAM engine processes.
+        trace_samples += [
+            key
+            | {
+                "query_id": query_id,
+                "mode": mode,
+                "burst_lengths": observed[query_id],
+                "vertices": [],
+            }
+            for query_id in samples
+        ]
+
+    # Spec §5.3, steps 4-7. A plaintext access reads one record directly, an
+    # ORAM access a path.
+    oram_bytes = bytes_per_access(num_blocks, config.z)
+    access_bytes: dict[Mode, int] = {
+        "plaintext": POSITION_BYTES,
+        "naive": oram_bytes,
+        "mitigated": oram_bytes,
+    }
+    cost_results = [
+        key | {"mode": mode} | asdict(query_cost(stats, mode, access_bytes[mode]))
+        for mode in MODES
+    ]
+
+    return {
+        "graph_stats.csv": graph_stats,
+        "tree_params.csv": tree_params,
+        "privacy_results.csv": privacy_results,
+        "cost_results.csv": cost_results,
+        "attack_queries.csv": attack_queries,
+        "tie_sizes.csv": tie_sizes,
+        "trace_samples.json": trace_samples,
+    }
+
+
+# A CSV results file: a header row, then one row per record (RFC 4180).
+def write_csv(path: Path, rows: list[Row]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator="\r\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+# A JSON results file: a list of flat records, one per line.
+def write_json(path: Path, rows: list[Row]) -> None:
+    lines = ",\n".join("  " + json.dumps(row) for row in rows)
+    path.write_text(f"[\n{lines}\n]\n", encoding="utf-8")
+
+
+# run.json: how the files next to it were made (results/README.md).
+def run_info(
+    experiment: str, started: datetime, duration_s: float, config: Config
+) -> Row:
+    return {
+        "experiment": experiment,
+        "command": f"python -m obfs.runner {experiment}",
+        "started": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "duration_s": duration_s,
+        "config": asdict(config),
+        "block_format": {
+            "block_id_bytes": BLOCK_ID_BYTES,
+            "payload_bytes": PAYLOAD_BYTES,
+            "nonce_bytes": NONCE_BYTES,
+            "tag_bytes": TAG_BYTES,
+        },
+        "environment": {
+            "obfs": version("obfs"),
+            "python": platform.python_version(),
+            "cryptography": version("cryptography"),
+            "platform": platform.platform(),
+        },
+    }
+
+
+# Writes one experiment folder: its results files and run.json.
+def write_results(out: Path, tables: Tables, info: Row) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    for name, rows in tables.items():
+        write = write_json if name.endswith(".json") else write_csv
+        write(out / name, rows)
+    (out / "run.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+
+
+# Spec §6.2, steps 4-5: Level A for Bitcoin Alpha, then Facebook.
+def run_level_a(config: Config) -> Tables:
+    tables: Tables = {}
+    for dataset in FULL_GRAPHS:
+        print(f"level-a: {dataset}", file=sys.stderr)
+        adjacency, stats = snap(dataset)
+        for name, rows in level_a(dataset, adjacency, stats, config).items():
+            tables.setdefault(name, []).extend(rows)
+    return tables
+
+
+EXPERIMENTS = {"level-a": run_level_a}
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m obfs.runner")
+    parser.add_argument("experiment", choices=sorted(EXPERIMENTS))
+    parser.add_argument(
+        "--out", type=Path, help="folder to write, results/<experiment> by default"
+    )
+    args = parser.parse_args(argv)
+    out = args.out or Path("results") / args.experiment
+
+    config = Config()
+    started = datetime.now(UTC)
+    clock = time.perf_counter()
+    tables = EXPERIMENTS[args.experiment](config)
+    info = run_info(args.experiment, started, time.perf_counter() - clock, config)
+    write_results(out, tables, info)
+    print(f"{args.experiment}: wrote {out}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
