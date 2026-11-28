@@ -1,5 +1,5 @@
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from statistics import fmean
 
@@ -67,6 +67,12 @@ def compute_attack_metrics(
         average_tie_size=average_tie_size,
         unique_share=unique_candidates / total_candidates,
     )
+
+
+# Spec §3.3, step 5: how the candidates split into tie groups, as
+# tie size t -> number of fingerprints that exactly t candidates share.
+def count_tie_sizes(database: FingerprintDatabase) -> dict[int, int]:
+    return dict(sorted(Counter(len(group) for group in database.values()).items()))
 
 
 # Spec §5.2, step 2.
