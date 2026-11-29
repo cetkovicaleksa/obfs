@@ -18,8 +18,9 @@ from .attack import (
     count_tie_sizes,
     select_test_sources,
 )
+from .bfs_engines import mitigated_oram_bfs, naive_oram_bfs
 from .bfs_plain import bfs
-from .block_codec import BLOCK_ID_BYTES, PAYLOAD_BYTES, POSITION_BYTES
+from .block_codec import BLOCK_ID_BYTES, PAYLOAD_BYTES, POSITION_BYTES, encode_graph
 from .crypto import NONCE_BYTES, TAG_BYTES
 from .datasets import SnapGraph, snap
 from .domain import (
@@ -31,8 +32,9 @@ from .domain import (
     FingerprintDatabase,
     GraphStats,
     Mode,
+    Vertex,
 )
-from .path_oram import bucket_record_bytes, bytes_per_access, tree_shape
+from .path_oram import PathORAM, bucket_record_bytes, bytes_per_access, tree_shape
 
 MODES: tuple[Mode, ...] = ("plaintext", "naive", "mitigated")
 
@@ -90,6 +92,41 @@ def observed_bursts(reference: BfsResult, mode: Mode, budget: int) -> list[Burst
     if mode == "mitigated":
         return [1 + budget] * len(reference.order)
     return reference.burst_lengths
+
+
+# Spec §4.11 and §4.8: the graph encoded and loaded into a fresh ORAM.
+def build_oram(
+    adjacency: Adjacency, config: Config, rng: random.Random, debug: bool = False
+) -> PathORAM:
+    blocks = encode_graph(adjacency, config.dummy_pool_size)
+    return PathORAM(blocks, rng, config.z, config.stash_limit, debug)
+
+
+# Spec §4.12: one query on an ORAM that holds the graph with these stats, by
+# the naive engine or by the mitigated one with the budget B = max degree.
+def oram_bfs(
+    mode: Mode,
+    oram: PathORAM,
+    source: Vertex,
+    stats: GraphStats,
+    config: Config,
+    rng: random.Random,
+) -> BfsResult:
+    match mode:
+        case "naive":
+            return naive_oram_bfs(oram, source)
+        case "mitigated":
+            # Spec §4.11, step 5: the dummy pool follows the headers and slots.
+            first_dummy = stats.num_vertices + 2 * stats.num_edges
+            dummy_pool = range(first_dummy, first_dummy + config.dummy_pool_size)
+            return mitigated_oram_bfs(oram, source, stats.max_degree, dummy_pool, rng)
+        case _:
+            raise ValueError(f"{mode} does not run on an ORAM")
+
+
+# Spec §5.5, step 4: dist and order identical to the reference BFS.
+def matches_reference(result: BfsResult, reference: BfsResult) -> bool:
+    return result.dist == reference.dist and result.order == reference.order
 
 
 # Spec §5.6: the Path ORAM tree that holds num_blocks blocks.
