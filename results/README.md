@@ -16,7 +16,9 @@ the output of one runner command, which rewrites all of its files.
 | `level-b/` | `python -m obfs.runner level-b` | §5.4–5.5, §6.2 step 6 | written |
 
 `--out DIR` writes elsewhere. The configuration is Spec Appendix A
-(`Config` in `obfs.runner`) and is saved in `run.json`.
+(`Config` in `obfs.runner`), or the file given with `--config` or
+`OBFS_CONFIG` (see the README of the repository). The one a run used is
+saved in its `run.json`.
 
 ```
 results/
