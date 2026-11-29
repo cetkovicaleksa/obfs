@@ -1,12 +1,14 @@
 import argparse
 import csv
 import json
+import os
 import platform
 import random
 import sys
 import time
+import tomllib
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -84,6 +86,40 @@ class Config:
     physical_subgraph_size: int = 200
     physical_sources: int = 10
     measured_repetitions: int = 3
+
+
+# Environment variable that names the configuration file when --config is
+# not given.
+CONFIG_ENV = "OBFS_CONFIG"
+
+
+# A configuration file: TOML with the parameters of Spec Appendix A by the
+# names of Config. The file is the whole configuration, so it has to give
+# every parameter; nothing is filled in from the defaults.
+def load_config(path: Path) -> Config:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+    names = [field.name for field in fields(Config)]
+    if missing := [name for name in names if name not in data]:
+        raise ValueError(f"{path}: missing {', '.join(missing)}")
+    if unknown := [name for name in data if name not in names]:
+        raise ValueError(f"{path}: unknown {', '.join(unknown)}")
+
+    for name, value in data.items():
+        if type(value) is not int:
+            raise ValueError(f"{path}: {name} must be a whole number, got {value!r}")
+        if name != "master_seed" and value < 1:
+            raise ValueError(f"{path}: {name} must be at least 1, got {value}")
+    # Spec §5.2: ten degree groups, up to ten sources from each.
+    if not 10 <= data["full_graph_sources"] <= 100:
+        raise ValueError(
+            f"{path}: full_graph_sources must be in 10..100, "
+            f"got {data['full_graph_sources']}"
+        )
+    return Config(**data)
 
 
 # Spec §5.3, steps 4-7, and §5.6: the cost of one query. bytes_per_access is
@@ -634,10 +670,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--out", type=Path, help="folder to write, results/<experiment> by default"
     )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help=f"TOML file with the whole configuration, else the file named in "
+        f"{CONFIG_ENV}, else Spec Appendix A",
+    )
     args = parser.parse_args(argv)
     out = args.out or Path("results") / args.experiment
 
     config = Config()
+    if path := args.config or os.environ.get(CONFIG_ENV):
+        try:
+            config = load_config(Path(path))
+        except (OSError, ValueError) as error:
+            parser.error(f"configuration: {error}")
     started = datetime.now(UTC)
     clock = time.perf_counter()
     tables = EXPERIMENTS[args.experiment](config)
