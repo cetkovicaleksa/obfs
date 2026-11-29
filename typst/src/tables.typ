@@ -78,15 +78,17 @@
   )
 }
 
-// Median time, average and maximum stash, errors
-// (level-b/physical_summary.csv).
-#let physical(source, ..args) = {
+// Median time, average and maximum stash, errors: per subgraph and mode
+// (level-b/physical_summary.csv), or per source with its degree
+// (level-b/physical_sources.csv).
+#let physical(source, units: (:), ..args) = {
   import "core/table.typ": results-table
   import "core/schema.typ"
   results-table(
     source,
-    schema.physical-summary,
-    columns: ("subgraph", "mode", "median_elapsed_ms", "avg_stash", "max_stash", "errors"),
+    (schema.physical-summary, schema.physical-sources),
+    columns: s => s.keys().filter(c => c not in ("query_count", "correct_share")),
+    units: (median_elapsed_ms: "s") + units,
     ..args,
   )
 }

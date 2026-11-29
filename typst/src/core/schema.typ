@@ -122,6 +122,18 @@
   error: "text",
 )
 
+// Per source: the median of its measured runs.
+#let physical-sources = (
+  subgraph: "key",
+  source: "count",
+  degree: "count",
+  mode: "key",
+  median_elapsed_ms: "duration",
+  avg_stash: "number",
+  max_stash: "count",
+  errors: "count",
+)
+
 #let physical-summary = (
   subgraph: "key",
   mode: "key",
