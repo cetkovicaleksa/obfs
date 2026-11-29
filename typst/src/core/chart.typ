@@ -137,9 +137,14 @@
     )
   })
   // Long sequences have wide tick labels, so keep about five x ticks.
-  let n = calc.max(..records.filter(r => query.pairs().all(((k, v)) => r.at(k) == v)).map(r => r.at(column).len()))
+  let shown = records.filter(r => r.mode in modes and query.pairs().all(((k, v)) => r.at(k) == v))
+  let n = calc.max(..shown.map(r => r.at(column).len()))
   let unit = calc.pow(10, calc.max(0, calc.floor(calc.log(calc.max(n, 1) / 5))))
   let step = (1, 2, 5, 10).map(f => f * unit).find(d => n / d <= 6)
+  // The values are whole numbers; a small range, such as a stash that stays
+  // near empty, would otherwise get ticks at halves.
+  let top = calc.max(0, ..shown.map(r => r.at(column)).flatten())
+  let whole = if yscale == "linear" and top <= 10 { (tick-distance: 1) } else { (:) }
   show lq.selector(lq.legend): set grid(columns: 2 * modes.len())
   lq.diagram(
     width: width,
@@ -148,7 +153,7 @@
     ylabel: axis-label(labels, column),
     yscale: yscale,
     xaxis: (exponent: 0, tick-distance: step),
-    yaxis: (exponent: 0),
+    yaxis: (exponent: 0) + whole,
     legend: legend-above,
     ..args,
     ..lines.rev(),
