@@ -11,7 +11,7 @@ the output of one runner command, which rewrites all of its files.
 
 | Folder | Command | Spec | State |
 |---|---|---|---|
-| `examples/` | `python -m obfs.runner examples` | §6.2 steps 2–3, Appendix B | planned |
+| `examples/` | `python -m obfs.runner examples` | §6.2 steps 2–3, Appendix B | written |
 | `level-a/` | `python -m obfs.runner level-a` | §5.3, §6.2 steps 4–5 | written |
 | `level-b/` | `python -m obfs.runner level-b` | §5.4–5.5, §6.2 step 6 | planned (C8) |
 
@@ -90,12 +90,11 @@ Every folder has one. It says how the files next to it were made.
 
 ## examples
 
-Planned: the runner does not write this folder yet. The format below is
-the one the Typst package reads.
-
 The three engines and the attack on the Appendix B graphs, with every
-vertex as a source. Each ORAM query starts from a freshly initialized ORAM
-and checks the invariant after every access.
+vertex as a source (Spec §6.2, steps 2–3). A naive or mitigated query runs
+the real engine on a freshly initialized, encrypted Path ORAM that holds
+the encoded graph and checks the invariant after every access. The budget
+B is the maximum degree of the graph.
 
 `graph_stats.csv`: same columns as in `level-a/`.
 
@@ -109,11 +108,16 @@ and checks the invariant after every access.
 | `burst_share` | share with bursts 1 + deg(u) (plaintext, naive) or 1 + B (mitigated) |
 | `errors` | queries stopped by an ORAM error (invariant, stash overflow) |
 
-`privacy_results.csv`: same columns as in `level-a/`; the attack runs on
-the bursts the engines produced.
+A valid run has both shares 1 and `errors` 0 in every row (Spec §5.5,
+step 6, §5.8).
 
-`tie_groups.json`: one record per group of sources with the same
-fingerprint, naive and mitigated.
+`privacy_results.csv`: same columns as in `level-a/`. The fingerprint
+database is built from the graph (Spec §4.13); the attack gets the bursts
+the engines returned. A query stopped by an error is not attacked.
+
+`tie_groups.json`: one record per fingerprint of the database and the
+sources that share it, naive and mitigated. These are the tie groups of
+Appendix B.
 
 | Field | Meaning |
 |---|---|
