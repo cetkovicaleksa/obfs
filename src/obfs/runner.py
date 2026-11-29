@@ -5,6 +5,7 @@ import platform
 import random
 import sys
 import time
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -18,11 +19,11 @@ from .attack import (
     count_tie_sizes,
     select_test_sources,
 )
-from .bfs_engines import mitigated_oram_bfs, naive_oram_bfs
+from .bfs_engines import mitigated_oram_bfs, naive_oram_bfs, plaintext_bfs
 from .bfs_plain import bfs
 from .block_codec import BLOCK_ID_BYTES, PAYLOAD_BYTES, POSITION_BYTES, encode_graph
 from .crypto import NONCE_BYTES, TAG_BYTES
-from .datasets import SnapGraph, snap
+from .datasets import ExampleGraph, SnapGraph, example, snap
 from .domain import (
     Adjacency,
     AttackMetrics,
@@ -34,9 +35,20 @@ from .domain import (
     Mode,
     Vertex,
 )
-from .path_oram import PathORAM, bucket_record_bytes, bytes_per_access, tree_shape
+from .path_oram import (
+    InvariantError,
+    PathORAM,
+    StashOverflowError,
+    bucket_record_bytes,
+    bytes_per_access,
+    tree_shape,
+)
 
 MODES: tuple[Mode, ...] = ("plaintext", "naive", "mitigated")
+
+# Small graphs of the demo, in the order they are run (Spec §6.2, steps 2-3,
+# Appendix B).
+EXAMPLE_GRAPHS: tuple[ExampleGraph, ...] = ("chain", "star", "cycle")
 
 # Full graphs of Level A, in the order they are run (Spec §6.2, steps 4-5).
 FULL_GRAPHS: tuple[SnapGraph, ...] = ("bitcoin_alpha", "facebook")
@@ -92,6 +104,12 @@ def observed_bursts(reference: BfsResult, mode: Mode, budget: int) -> list[Burst
     if mode == "mitigated":
         return [1 + budget] * len(reference.order)
     return reference.burst_lengths
+
+
+# Plaintext shows the server the vertices themselves, so the source is known
+# without an attack (Spec §3.4, §5.3 table).
+def plaintext_privacy(query_count: int, num_vertices: int) -> AttackMetrics:
+    return AttackMetrics(query_count, 1.0, 1 / num_vertices, 1.0, 1.0)
 
 
 # Spec §4.11 and §4.8: the graph encoded and loaded into a fresh ORAM.
@@ -169,12 +187,8 @@ def level_a(
     references = [bfs(adjacency, s) for s in sources]
     samples = sorted({0, len(sources) // 2, len(sources) - 1})[:TRACE_SAMPLES]
 
-    # Plaintext shows the server the vertices themselves, so the source is
-    # known without an attack (Spec §3.4, §5.3 table).
     privacy_results = [
-        key
-        | {"mode": "plaintext"}
-        | asdict(AttackMetrics(len(sources), 1.0, 1 / v, 1.0, 1.0))
+        key | {"mode": "plaintext"} | asdict(plaintext_privacy(len(sources), v))
     ]
     attack_queries: list[Row] = []
     tie_sizes: list[Row] = []
@@ -257,6 +271,77 @@ def level_a(
     }
 
 
+# Spec §6.2, steps 2-3: the demo on one small graph. Every vertex is a source
+# in every mode. An ORAM query runs the real engine on a freshly initialized
+# ORAM that checks its invariant after every access; the attack gets the
+# bursts the engine returned. Returns the records of every examples file
+# (results/README.md).
+def examples(
+    dataset: str, adjacency: Adjacency, stats: GraphStats, config: Config
+) -> Tables:
+    key: Row = {"dataset": dataset}
+    v, budget = stats.num_vertices, stats.max_degree
+    rng = random.Random(config.master_seed)
+    references = [bfs(adjacency, s) for s in range(v)]
+    databases: dict[Mode, FingerprintDatabase] = {
+        "naive": build_fingerprint_database(adjacency),
+        "mitigated": build_fingerprint_database(adjacency, budget),
+    }
+
+    correctness: list[Row] = []
+    privacy_results = [key | {"mode": "plaintext"} | asdict(plaintext_privacy(v, v))]
+    tie_groups: list[Row] = []
+
+    for mode in MODES:
+        completed: list[BfsResult] = []
+        correct = expected_bursts = 0
+        for source, reference in enumerate(references):
+            try:
+                if mode == "plaintext":
+                    result = plaintext_bfs(adjacency, source)
+                else:
+                    oram = build_oram(adjacency, config, rng, debug=True)
+                    result = oram_bfs(mode, oram, source, stats, config, rng)
+            except (InvariantError, StashOverflowError):
+                # Spec §5.5, step 6: the query is invalid, it only counts as
+                # an error.
+                continue
+            completed.append(result)
+            correct += matches_reference(result, reference)
+            # Spec §6.5: 1 + deg(u), or 1 + B, for every processed vertex.
+            expected = observed_bursts(reference, mode, budget)
+            expected_bursts += result.burst_lengths == expected
+        correctness.append(
+            key
+            | {
+                "mode": mode,
+                "query_count": v,
+                "correct_share": correct / v,
+                "burst_share": expected_bursts / v,
+                "errors": v - len(completed),
+            }
+        )
+
+        database = databases.get(mode)
+        if database is None:
+            continue
+        results = [attack_query(result.burst_lengths, database) for result in completed]
+        if results:
+            metrics = compute_attack_metrics(results, database)
+            privacy_results.append(key | {"mode": mode} | asdict(metrics))
+        tie_groups += [
+            key | {"mode": mode, "fingerprint": list(fingerprint), "sources": sources}
+            for fingerprint, sources in database.items()
+        ]
+
+    return {
+        "graph_stats.csv": [key | asdict(stats)],
+        "correctness.csv": correctness,
+        "privacy_results.csv": privacy_results,
+        "tie_groups.json": tie_groups,
+    }
+
+
 # A CSV results file: a header row, then one row per record (RFC 4180).
 def write_csv(path: Path, rows: list[Row]) -> None:
     with path.open("w", newline="", encoding="utf-8") as file:
@@ -305,18 +390,30 @@ def write_results(out: Path, tables: Tables, info: Row) -> None:
     (out / "run.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
 
-# Spec §6.2, steps 4-5: Level A for Bitcoin Alpha, then Facebook.
-def run_level_a(config: Config) -> Tables:
+# The records of several graphs put together, file by file.
+def merge(parts: Iterable[Tables]) -> Tables:
     tables: Tables = {}
-    for dataset in FULL_GRAPHS:
-        print(f"level-a: {dataset}", file=sys.stderr)
-        adjacency, stats = snap(dataset)
-        for name, rows in level_a(dataset, adjacency, stats, config).items():
+    for part in parts:
+        for name, rows in part.items():
             tables.setdefault(name, []).extend(rows)
     return tables
 
 
-EXPERIMENTS = {"level-a": run_level_a}
+# Spec §6.2, steps 2-3: the demo on the chain, the star and the cycle.
+def run_examples(config: Config) -> Tables:
+    return merge(examples(name, *example(name), config) for name in EXAMPLE_GRAPHS)
+
+
+# Spec §6.2, steps 4-5: Level A for Bitcoin Alpha, then Facebook.
+def run_level_a(config: Config) -> Tables:
+    def run(dataset: SnapGraph) -> Tables:
+        print(f"level-a: {dataset}", file=sys.stderr)
+        return level_a(dataset, *snap(dataset), config)
+
+    return merge(run(dataset) for dataset in FULL_GRAPHS)
+
+
+EXPERIMENTS = {"examples": run_examples, "level-a": run_level_a}
 
 
 def main(argv: list[str] | None = None) -> None:
