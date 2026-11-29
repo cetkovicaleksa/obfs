@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from statistics import fmean, median
 from typing import Any
 
 from .attack import (
@@ -35,6 +36,7 @@ from .domain import (
     Mode,
     Vertex,
 )
+from .graph_loader import extract_subgraph, subgraph_center
 from .path_oram import (
     InvariantError,
     PathORAM,
@@ -55,6 +57,15 @@ FULL_GRAPHS: tuple[SnapGraph, ...] = ("bitcoin_alpha", "facebook")
 
 # Queries of each graph whose traces are saved (Spec §5.7, trace_samples).
 TRACE_SAMPLES = 3
+
+# Modes that run on the physical ORAM of Level B (Spec §5.5).
+ORAM_MODES: tuple[Mode, ...] = ("naive", "mitigated")
+
+# Runs of every source and mode that are not recorded (Spec §5.5, step 3).
+WARM_UP_RUNS = 1
+
+# Accesses of a sampled query whose paths are saved (Spec §5.7, trace_samples).
+PATH_SAMPLE_ACCESSES = 500
 
 # One record of a results file, and the records of every file by its name.
 type Row = dict[str, Any]
@@ -342,12 +353,184 @@ def examples(
     }
 
 
+# Spec §5.5, step 1: count sources at evenly spaced positions of the vertices
+# sorted by (degree, id), from the lowest degree to the highest.
+def select_physical_sources(adjacency: Adjacency, count: int) -> list[Vertex]:
+    ranked = sorted(range(len(adjacency)), key=lambda v: (len(adjacency[v]), v))
+    count = min(count, len(ranked))
+    if count < 2:
+        return ranked[:count]
+    last = len(ranked) - 1
+    return [ranked[i * last // (count - 1)] for i in range(count)]
+
+
+# Spec §5.5, steps 2, 4 and 6: one query on a freshly initialized ORAM, as a
+# record of what was measured, and the ORAM it ran on (None if it could not
+# be initialized). Only the engine call is timed.
+def physical_run(
+    mode: Mode,
+    adjacency: Adjacency,
+    stats: GraphStats,
+    source: Vertex,
+    reference: BfsResult,
+    config: Config,
+    rng: random.Random,
+) -> tuple[Row, PathORAM | None]:
+    oram = None
+    elapsed_ms = 0.0
+    correct = False
+    error = ""
+    try:
+        oram = build_oram(adjacency, config, rng)
+        clock = time.perf_counter()
+        try:
+            result = oram_bfs(mode, oram, source, stats, config, rng)
+        finally:
+            elapsed_ms = 1000 * (time.perf_counter() - clock)
+        # Spec §4.10: no block was lost or duplicated during the query.
+        oram.check_invariant()
+        correct = matches_reference(result, reference)
+    except (InvariantError, StashOverflowError) as exception:
+        error = f"{type(exception).__name__}: {exception}"
+
+    # The stash size is recorded once per access (Spec §4.9, step 11).
+    stash_sizes = oram.stash_sizes if oram else []
+    run: Row = {
+        "logical_accesses": len(stash_sizes),
+        "elapsed_ms": elapsed_ms,
+        "avg_stash": fmean(stash_sizes) if stash_sizes else 0.0,
+        "max_stash": max(stash_sizes, default=0),
+        "correctness": correct,
+        "error": error,
+    }
+    return run, oram
+
+
+# Spec §5.5, step 5: the median time, the average and the largest stash of
+# some runs, and how many of them an ORAM error stopped.
+def summarize_runs(runs: list[Row]) -> Row:
+    return {
+        "median_elapsed_ms": median(run["elapsed_ms"] for run in runs),
+        "avg_stash": fmean(run["avg_stash"] for run in runs),
+        "max_stash": max(run["max_stash"] for run in runs),
+        "errors": sum(run["error"] != "" for run in runs),
+    }
+
+
+# Spec §5.5: Level B on one subgraph, which adjacency and stats describe;
+# center is the vertex of the full graph it was grown from. Returns the
+# records of every Level B file (results/README.md).
+def level_b(
+    subgraph: str,
+    adjacency: Adjacency,
+    stats: GraphStats,
+    center: Vertex,
+    config: Config,
+) -> Tables:
+    key: Row = {"subgraph": subgraph}
+    num_blocks = stats.num_vertices + 2 * stats.num_edges + config.dummy_pool_size
+    rng = random.Random(config.master_seed)
+
+    # Spec §5.5, step 1.
+    sources = select_physical_sources(adjacency, config.physical_sources)
+
+    physical_results: list[Row] = []
+    physical_sources: list[Row] = []
+    stash_trace: list[Row] = []
+    path_samples: list[Row] = []
+
+    for position, source in enumerate(sources, start=1):
+        print(
+            f"level-b: {subgraph} source {source} ({position}/{len(sources)})",
+            file=sys.stderr,
+        )
+        reference = bfs(adjacency, source)
+        for mode in ORAM_MODES:
+            runs: list[Row] = []
+            # Spec §5.5, steps 2-3: every run starts from a new ORAM; the
+            # warm-up run is not recorded.
+            for repetition in range(-WARM_UP_RUNS, config.measured_repetitions):
+                run, oram = physical_run(
+                    mode, adjacency, stats, source, reference, config, rng
+                )
+                if repetition < 0:
+                    continue
+                runs.append(run)
+                physical_results.append(
+                    key
+                    | {"source": source, "mode": mode, "repetition": repetition}
+                    | run
+                )
+
+                # Spec §5.7: the first measured run of the first source is the
+                # sample of what the stash and the server saw.
+                if position > 1 or repetition > 0 or oram is None:
+                    continue
+                sample = key | {"source": source, "mode": mode}
+                stash_trace.append(sample | {"stash_sizes": oram.stash_sizes})
+                # An access reads one path and writes the same path back.
+                leaves = [
+                    path[-1] - (oram.num_leaves - 1)
+                    for event, path in oram.server.events
+                    if event == "read_path"
+                ]
+                path_samples.append(
+                    sample
+                    | {
+                        "num_leaves": oram.num_leaves,
+                        "leaves": leaves[:PATH_SAMPLE_ACCESSES],
+                    }
+                )
+
+            # Spec §5.5, step 5, for this source and mode.
+            physical_sources.append(
+                key
+                | {"source": source, "degree": len(adjacency[source]), "mode": mode}
+                | summarize_runs(runs)
+            )
+
+    # Per mode over all its sources: the time is the median of the medians
+    # of the sources.
+    physical_summary: list[Row] = []
+    for mode in ORAM_MODES:
+        runs = [run for run in physical_results if run["mode"] == mode]
+        medians = [
+            row["median_elapsed_ms"] for row in physical_sources if row["mode"] == mode
+        ]
+        physical_summary.append(
+            key
+            | {
+                "mode": mode,
+                "query_count": len(runs),
+                "correct_share": fmean(run["correctness"] for run in runs),
+            }
+            | summarize_runs(runs)
+            | {"median_elapsed_ms": median(medians)}
+        )
+
+    return {
+        "subgraph_stats.csv": [key | {"center": center} | asdict(stats)],
+        "tree_params.csv": [key | tree_row(num_blocks, config.z)],
+        "physical_results.csv": physical_results,
+        "physical_sources.csv": physical_sources,
+        "physical_summary.csv": physical_summary,
+        "stash_trace.json": stash_trace,
+        "path_samples.json": path_samples,
+    }
+
+
 # A CSV results file: a header row, then one row per record (RFC 4180).
+# Flags are written as true or false (results/README.md).
 def write_csv(path: Path, rows: list[Row]) -> None:
+    def cell(value: Any) -> Any:
+        return str(value).lower() if isinstance(value, bool) else value
+
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator="\r\n")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(
+            {name: cell(value) for name, value in row.items()} for row in rows
+        )
 
 
 # A JSON results file: a list of flat records, one per line.
@@ -413,7 +596,22 @@ def run_level_a(config: Config) -> Tables:
     return merge(run(dataset) for dataset in FULL_GRAPHS)
 
 
-EXPERIMENTS = {"examples": run_examples, "level-a": run_level_a}
+# Spec §6.2, step 6: a subgraph of each full graph, then Level B on it.
+def run_level_b(config: Config) -> Tables:
+    def run(dataset: SnapGraph) -> Tables:
+        adjacency, _ = snap(dataset)
+        center = subgraph_center(adjacency)
+        subgraph, stats = extract_subgraph(adjacency, config.physical_subgraph_size)
+        return level_b(dataset, subgraph, stats, center, config)
+
+    return merge(run(dataset) for dataset in FULL_GRAPHS)
+
+
+EXPERIMENTS = {
+    "examples": run_examples,
+    "level-a": run_level_a,
+    "level-b": run_level_b,
+}
 
 
 def main(argv: list[str] | None = None) -> None:
