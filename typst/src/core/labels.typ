@@ -98,6 +98,7 @@
     python: "Python",
     cryptography: "cryptography",
     platform: "Платформа",
+    processor: "Процесор",
   ),
   // Colours of datasets and modes in charts.
   colors: (

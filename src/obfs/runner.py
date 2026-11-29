@@ -539,6 +539,19 @@ def write_json(path: Path, rows: list[Row]) -> None:
     path.write_text(f"[\n{lines}\n]\n", encoding="utf-8")
 
 
+# The processor model, which the times of Level B depend on (Spec §5.5).
+def processor() -> str:
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    except OSError:
+        cpuinfo = ""
+    for line in cpuinfo.splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "model name":
+            return value.strip()
+    return platform.processor() or platform.machine()
+
+
 # run.json: how the files next to it were made (results/README.md).
 def run_info(
     experiment: str, started: datetime, duration_s: float, config: Config
@@ -560,6 +573,7 @@ def run_info(
             "python": platform.python_version(),
             "cryptography": version("cryptography"),
             "platform": platform.platform(),
+            "processor": processor(),
         },
     }
 

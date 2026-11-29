@@ -15,6 +15,8 @@
     python: env.python,
     cryptography: env.cryptography,
     platform: env.platform,
+    // Written since level B, whose times depend on it.
+    processor: env.at("processor", default: "—"),
   )
 }
 
