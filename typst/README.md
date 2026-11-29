@@ -64,8 +64,8 @@ typst compile --root . typst/showcase/showcase.typ
 | `tables.privacy(f)` | `examples/` or `level-a/privacy_results.csv` | top-1, 1/\|V\|, tie size, unique share (%) |
 | `tables.groups(f)` | `examples/tie_groups.json` | every tie group: fingerprint and its sources |
 | `tables.cost(f)` | `level-a/cost_results.csv` | accesses, dummy ratio (%), bytes (B), bandwidth (auto) |
-| `tables.physical(f)` | `level-b/physical_summary.csv` | median time, average and maximum stash, errors |
-| `tables.run(f)` | any `run.json` | command, start, duration, obfs, Python and cryptography versions, platform |
+| `tables.physical(f)` | `level-b/physical_summary.csv`, `level-b/physical_sources.csv` | median time (s), average and maximum stash, errors; per source also its degree |
+| `tables.run(f)` | any `run.json` | command, start, duration, obfs, Python and cryptography versions, platform, processor |
 | `tables.config(f)` | any `run.json` | Appendix A configuration and block format |
 | `charts.top1(f)` | `examples/` or `level-a/privacy_results.csv` | top-1 per mode, 1/\|V\| dashed, log scale |
 | `charts.accesses(f)` | `level-a/cost_results.csv` | logical accesses per mode, log scale |

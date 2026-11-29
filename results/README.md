@@ -13,7 +13,7 @@ the output of one runner command, which rewrites all of its files.
 |---|---|---|---|
 | `examples/` | `python -m obfs.runner examples` | §6.2 steps 2–3, Appendix B | written |
 | `level-a/` | `python -m obfs.runner level-a` | §5.3, §6.2 steps 4–5 | written |
-| `level-b/` | `python -m obfs.runner level-b` | §5.4–5.5, §6.2 step 6 | planned (C8) |
+| `level-b/` | `python -m obfs.runner level-b` | §5.4–5.5, §6.2 step 6 | written |
 
 `--out DIR` writes elsewhere. The configuration is Spec Appendix A
 (`Config` in `obfs.runner`) and is saved in `run.json`.
@@ -41,6 +41,7 @@ results/
     ├── subgraph_stats.csv
     ├── tree_params.csv
     ├── physical_results.csv
+    ├── physical_sources.csv
     ├── physical_summary.csv
     ├── stash_trace.json
     └── path_samples.json
@@ -86,7 +87,7 @@ Every folder has one. It says how the files next to it were made.
 | `started`, `duration_s` | UTC start and wall time of the whole run |
 | `config` | the Appendix A configuration the run used |
 | `block_format` | `block_id_bytes`, `payload_bytes`, `nonce_bytes`, `tag_bytes` |
-| `environment` | versions of `obfs`, `python` and `cryptography`, and the `platform` string |
+| `environment` | versions of `obfs`, `python` and `cryptography`, the `platform` string and the `processor` model |
 
 ## examples
 
@@ -209,13 +210,22 @@ the lowest, the middle and the highest degree group (Spec §5.7).
 
 ## level-b
 
-Planned: the runner does not write this folder yet. The format below is
-the one the Typst package reads.
-
 Physical Path ORAM on a connected subgraph of each dataset (Spec
-§5.4–5.5): encrypted buckets, at least 10 sources, one warm-up and three
-measured runs per source and mode, the ORAM reinitialized before each run
-and the initialization not timed.
+§5.4–5.5): encrypted buckets, the budget B of the subgraph, and the
+naive and mitigated engines on the same sources.
+
+A subgraph is the first `physical_subgraph_size` vertices that a BFS
+discovers from the center, the vertex of the full graph whose degree is
+closest to the average (smallest ID on a tie), with the edges between
+them. The sources are `physical_sources` vertices of the subgraph, evenly
+spaced in the order by (degree, ID) from the lowest degree to the highest.
+
+For every source and mode the runner makes one warm-up run and
+`measured_repetitions` measured runs. Each run gets a newly initialized
+ORAM; the initialization is not timed, only the BFS engine is. After the
+timed query the ORAM invariant is checked and the result compared with
+the reference BFS. The times are wall times of one machine, described in
+`run.json`; they are not comparable between machines.
 
 `subgraph_stats.csv`: the subgraphs.
 
@@ -233,30 +243,45 @@ written.
 
 | Column | Meaning |
 |---|---|
-| `subgraph`, `mode` | subgraph and mode |
-| `source` | source vertex |
+| `subgraph` | subgraph |
+| `source` | source vertex (a subgraph ID) |
+| `mode` | `naive` or `mitigated` |
 | `repetition` | measured run, from 0 |
-| `logical_accesses` | ORAM accesses counted during the run, against Spec §5.6 |
+| `logical_accesses` | ORAM accesses counted during the run; equal to the Spec §5.6 formula for the subgraph |
 | `elapsed_ms` | wall time of the query |
-| `avg_stash`, `max_stash` | stash size over the run's accesses |
-| `correctness` | `true` if dist and order match the reference BFS |
+| `avg_stash`, `max_stash` | stash size after an access, over the run's accesses |
+| `correctness` | `true` if dist and order match the reference BFS and the invariant holds |
 | `error` | empty, or the ORAM error that stopped the run |
 
-`physical_summary.csv`: computed from `physical_results.csv`, per
-subgraph and mode.
+`physical_sources.csv`: computed from `physical_results.csv`, per
+subgraph, source and mode (Spec §5.5, step 5).
+
+| Column | Meaning |
+|---|---|
+| `subgraph`, `source`, `mode` | as above |
+| `degree` | degree of the source in the subgraph |
+| `median_elapsed_ms` | median of `elapsed_ms` of the source's measured runs |
+| `avg_stash` | mean of `avg_stash` |
+| `max_stash` | largest `max_stash` |
+| `errors` | runs with an `error` |
+
+`physical_summary.csv`: per subgraph and mode, over all sources.
 
 | Column | Meaning |
 |---|---|
 | `subgraph`, `mode` | subgraph and mode |
 | `query_count` | measured runs |
 | `correct_share` | share of runs with `correctness` true |
-| `median_elapsed_ms` | median of `elapsed_ms` |
-| `avg_stash` | mean of `avg_stash` |
+| `median_elapsed_ms` | median of the `median_elapsed_ms` of the sources |
+| `avg_stash` | mean of `avg_stash` over the runs |
 | `max_stash` | largest `max_stash` |
 | `errors` | runs with an `error` |
 
-`stash_trace.json`: stash size during one measured run per subgraph and
-mode.
+A valid run has `correct_share` 1 and `errors` 0 in every row (Spec
+§5.5, step 6).
+
+`stash_trace.json`: stash size during the first measured run of the
+first source, per subgraph and mode.
 
 | Field | Meaning |
 |---|---|
@@ -265,9 +290,8 @@ mode.
 | `stash_sizes` | stash size after every ORAM access |
 
 `path_samples.json`: what the server sees of the ORAM, the first 500
-accesses of one measured run per subgraph and mode (Spec §5.7). Every
-access reads one path and writes the same path back, so a path is given
-by its leaf.
+accesses of the same run (Spec §5.7). Every access reads one path and
+writes the same path back, so a path is given by its leaf.
 
 | Field | Meaning |
 |---|---|
