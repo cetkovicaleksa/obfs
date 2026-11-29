@@ -144,7 +144,6 @@ src/tables.typ       public tables (imports inside the functions)
 src/charts.typ       public charts
 src/thesis.typ       the thesis show rule
 src/core/            schema, loading, formatting, labels, drawing
-showcase/            every table and chart, for review, and its samples
 ```
 
 Dependencies: Typst 0.15, `@preview/lilaq:0.6.0` and `@preview/zero:0.6.1`

@@ -1,4 +1,0 @@
-dataset,num_vertices,num_edges,avg_degree,max_degree
-chain,5,4,1.6,2
-star,5,4,1.6,4
-cycle,5,5,2.0,2
