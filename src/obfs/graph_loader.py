@@ -3,6 +3,7 @@ import io
 from importlib.resources.abc import Traversable
 from typing import TYPE_CHECKING
 
+from .bfs_plain import bfs
 from .domain import Adjacency, Edge, GraphStats, Vertex
 
 if TYPE_CHECKING:
@@ -48,6 +49,38 @@ def load_graph(path: Traversable, dataset: "SnapGraph") -> tuple[Adjacency, Grap
 
     # Spec §4.2, steps 7-8.
     return adjacency, GraphStats.from_adjacency(adjacency)
+
+
+# Spec §5.4, algorithm IZDVOJI_PODGRAF, steps 1-2: the vertex whose degree is
+# closest to the average degree; ties go to the smallest ID.
+def subgraph_center(adjacency: Adjacency) -> Vertex:
+    avg_degree = GraphStats.from_adjacency(adjacency).avg_degree
+    return min(
+        range(len(adjacency)), key=lambda v: (abs(len(adjacency[v]) - avg_degree), v)
+    )
+
+
+# Spec §5.4, algorithm IZDVOJI_PODGRAF.
+def extract_subgraph(adjacency: Adjacency, k: int) -> tuple[Adjacency, GraphStats]:
+    if k < 1:
+        raise ValueError(f"subgraph size must be at least 1, got {k}")
+
+    # Spec §5.4, steps 1-4. BFS processes the vertices in the order it
+    # discovers them.
+    chosen = bfs(adjacency, subgraph_center(adjacency)).order[:k]
+
+    # Spec §5.4, step 6. Same remapping as the loader, by sorted original ID
+    # (Spec §4.2, step 5).
+    new_id = {original: index for index, original in enumerate(sorted(chosen))}
+
+    # Spec §5.4, steps 5-6.
+    subgraph: Adjacency = [[] for _ in new_id]
+    for original, u in new_id.items():
+        subgraph[u] = sorted(new_id[v] for v in adjacency[original] if v in new_id)
+
+    # Spec §5.4, step 7. Stats too, as the loader returns them: level B takes
+    # the budget B from the subgraph (Spec §5.5).
+    return subgraph, GraphStats.from_adjacency(subgraph)
 
 
 def _parse_edge(line: str, dataset: "SnapGraph") -> Edge:
