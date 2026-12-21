@@ -2,6 +2,8 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
+import pooch
+
 from .domain import Adjacency, GraphStats
 from .graph_loader import load_graph
 from .resources import GRAPHS
@@ -26,13 +28,6 @@ SNAP_URL = "https://snap.stanford.edu/data"
 
 
 def snap(dataset: SnapGraph) -> tuple[Adjacency, GraphStats]:
-    try:
-        import pooch
-    except ImportError as error:
-        raise ImportError(
-            "downloading SNAP datasets needs pooch, install obfs[datasets]"
-        ) from error
-
     match dataset:
         case "bitcoin_alpha":
             name = "soc-sign-bitcoinalpha.csv.gz"

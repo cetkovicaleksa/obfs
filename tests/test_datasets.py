@@ -1,5 +1,4 @@
 import gzip
-import sys
 from pathlib import Path
 
 import pooch
@@ -82,14 +81,6 @@ def test_snap_fetches_pinned_file(
             "path": pooch.os_cache("obfs"),
         }
     ]
-
-
-def test_snap_without_pooch_names_the_extra(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "pooch", None)
-    with pytest.raises(ImportError, match=r"obfs\[datasets\]"):
-        snap("facebook")
 
 
 def test_snap_rejects_unknown_dataset() -> None:
