@@ -5,6 +5,12 @@
 .vscode/*.json      linguist-language=JSON-with-Comments
 .devcontainer.json  linguist-language=JSON-with-Comments
 devcontainer.json   linguist-language=JSON-with-Comments
+cspell.json   linguist-language=JSON-with-Comments
+
+thesis/*           export-ignore
+results/examples/* export-ignore
+results/level-a/*  export-ignore
+results/level-b/*  export-ignore
 
 .gitattributes  export-ignore
 .gitignore      export-ignore

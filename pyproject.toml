@@ -1,6 +1,6 @@
 [project]
 name = "obfs"
-version = "0.1.0"
+version = "0.1.0rc1"
 description = "Research prototype of private BFS over graphs stored in Path ORAM, with leakage and cost experiments"
 readme = "README.md"
 license = "MIT"
