@@ -1,5 +1,5 @@
 // Charts drawn with Lilaq. Each returns the diagram only; captions come
-// from the document's `#figure(..)`.
+// from the document's `#plot(..)`.
 #import "@preview/lilaq:0.6.0" as lq
 #import "@preview/zero:0.6.1"
 #import "load.typ": load-csv, load-json

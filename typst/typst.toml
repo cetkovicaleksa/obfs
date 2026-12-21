@@ -1,9 +1,14 @@
 [package]
 name = "obfs"
-version = "0.1.0"
+version = "0.2.0"
 compiler = "0.15.0"
 entrypoint = "lib.typ"
+repository = "https://github.com/cetkovicaleksa/obfs"
 authors = ["Алекса Ћетковић <cetkovic.sv77.2022@uns.ac.rs>"]
 license = "MIT"
-description = "Tables, charts and thesis layout for the obfs results."
-exclude = ["showcase"]
+description = "Thesis on private BFS over Path ORAM as a package: its layout, drawings, tables, charts and algorithms."
+categories = ["thesis"]
+
+[template]
+path = "template"
+entrypoint = "main.typ"

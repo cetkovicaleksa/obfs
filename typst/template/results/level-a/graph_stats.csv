@@ -1,0 +1,3 @@
+dataset,num_vertices,num_edges,avg_degree,max_degree
+bitcoin_alpha,3775,14120,7.480794701986755,511
+facebook,4039,88234,43.69101262688784,1045
