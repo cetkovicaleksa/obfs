@@ -1,0 +1,134 @@
+# Publishes a GitHub release to PyPI and adds the built files to it. A
+# manual run only builds. The steps of a release are in CONTRIBUTING.md.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    # Not on forks. The other jobs need this one, so they are skipped too.
+    if: github.repository == 'cetkovicaleksa/obfs'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+          version: "0.13.7"
+
+      - name: Check that the tag is the version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(uv version --short)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::the tag is $TAG, pyproject.toml has version $version"
+            exit 1
+          fi
+
+      - name: Build the Python package
+        run: uv build --no-sources
+
+      - name: Smoke test (wheel)
+        run: >-
+          uv run --isolated --no-project --with dist/*.whl
+          python -m obfs.runner examples --out "$RUNNER_TEMP/wheel"
+
+      - name: Smoke test (source distribution)
+        run: >-
+          uv run --isolated --no-project --with dist/*.tar.gz
+          python -m obfs.runner examples --out "$RUNNER_TEMP/sdist"
+
+      # Extracted into the local package folder of Typst it gives
+      # obfs/<version>/.
+      - name: Archive the Typst package
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' typst/typst.toml)"
+          [ -n "$version" ]
+          mkdir dist-typst
+          git archive --format=zip --prefix="obfs/$version/" \
+            --output="dist-typst/obfs-typst-$version.zip" HEAD:typst
+
+      - name: Upload the Python package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload the Typst package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-typst
+          path: dist-typst/
+          if-no-files-found: error
+
+  # A job of its own, so that only these steps can get the PyPI token.
+  publish:
+    name: Publish to PyPI
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/obfs/
+    permissions:
+      id-token: write # trusted publishing and attestations
+
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+          version: "0.13.7"
+
+      - name: Download the Python package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Generate attestations
+        uses: astral-sh/attest-action@feb3cb0c981e24ce823147a4d0027be06c8276d5 # v0.0.8
+
+      - name: Publish
+        run: uv publish
+
+  assets:
+    name: Add files to the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets
+
+    steps:
+      - name: Download the Python and Typst packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets/
+          merge-multiple: true
+
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY"
