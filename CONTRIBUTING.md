@@ -66,17 +66,22 @@ in `typst/typst.toml`.
    git push
    ```
 
-2. When CI has passed, publish a GitHub release with the tag
-   `v<version>`. `--prerelease` is for `a`, `b` and `rc` versions:
+2. When CI has passed, push the tag `v<version>`:
 
    ```sh
-   gh release create v0.1.0rc1 --generate-notes --prerelease
+   git tag v0.1.0rc1
+   git push origin v0.1.0rc1
    ```
 
 The [Release workflow](https://github.com/cetkovicaleksa/obfs/blob/main/.github/workflows/release.yaml)
-then builds the package, publishes it to PyPI and adds the wheel, the
-source distribution and `obfs-typst-<version>.zip` to the release. PyPI
-trusts the workflow itself (trusted publishing), so there is no token.
+then builds the package, publishes it to PyPI and creates the GitHub
+release with the wheel, the source distribution and
+`obfs-typst-<version>.zip`. An `a`, `b` or `rc` version becomes a
+pre-release. PyPI trusts the workflow itself (trusted publishing), so
+there is no token.
+
+Releases are immutable: a published release and its tag cannot be
+changed, so do not create the release by hand.
 
 A version can be published to PyPI only once, so a release that fails
 after the upload is fixed with a new version. To try the build without

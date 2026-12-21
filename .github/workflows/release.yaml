@@ -1,10 +1,10 @@
-# Publishes a GitHub release to PyPI and adds the built files to it. A
-# manual run only builds. The steps of a release are in CONTRIBUTING.md.
+# A pushed version tag is published to PyPI and gets a GitHub release with
+# the built files. A manual run only builds. See CONTRIBUTING.md.
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions: {}
@@ -35,9 +35,9 @@ jobs:
           version: "0.13.7"
 
       - name: Check that the tag is the version
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           version="$(uv version --short)"
           if [ "$TAG" != "v$version" ]; then
@@ -85,7 +85,7 @@ jobs:
   # A job of its own, so that only these steps can get the PyPI token.
   publish:
     name: Publish to PyPI
-    if: github.event_name == 'release'
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     environment:
@@ -113,12 +113,14 @@ jobs:
       - name: Publish
         run: uv publish
 
-  assets:
-    name: Add files to the GitHub release
+  # The release is created with its files, because releases of this
+  # repository are immutable: nothing can be added after publishing.
+  release:
+    name: Create the GitHub release
     needs: publish
     runs-on: ubuntu-latest
     permissions:
-      contents: write # upload release assets
+      contents: write # create the release
 
     steps:
       - name: Download the Python and Typst packages
@@ -127,8 +129,14 @@ jobs:
           path: assets/
           merge-multiple: true
 
-      - name: Add the files to the release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY"
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=false
+          if [[ "$TAG" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then
+            prerelease=true
+          fi
+          gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --prerelease="$prerelease"
