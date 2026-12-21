@@ -1,14 +1,42 @@
 [project]
 name = "obfs"
 version = "0.1.0"
-description = "Add your description here"
+description = "Research prototype of private BFS over graphs stored in Path ORAM, with leakage and cost experiments"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Алекса Ћетковић", email = "cetkovic.sv77.2022@uns.ac.rs" }]
 requires-python = ">=3.12"
+keywords = [
+    "access-pattern-leakage",
+    "bfs",
+    "graph",
+    "oblivious-ram",
+    "oram",
+    "path-oram",
+    "privacy",
+]
+# A thesis prototype for students and researchers, not production software.
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Security :: Cryptography",
+    "Typing :: Typed",
+]
 dependencies = [
     "cryptography>=50.0.2",
     "pooch>=1.9.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/cetkovicaleksa/obfs"
+Issues = "https://github.com/cetkovicaleksa/obfs/issues"
+Changelog = "https://github.com/cetkovicaleksa/obfs/releases"
 
 [dependency-groups]
 dev = [
