@@ -44,6 +44,15 @@ it. The target has to be the absolute path of `typst/`, so `$PWD` must be
 the root of the repository when the link is made. `-n` replaces a link
 left from an earlier attempt instead of making a new one inside it.
 
+Without a clone, download `obfs-typst-0.2.0.zip` from a
+[release](https://github.com/cetkovicaleksa/obfs/releases) and extract
+it into the local package folder. The archive holds `obfs/0.2.0/`:
+
+```sh
+mkdir -p ~/.local/share/typst/packages/local
+unzip obfs-typst-0.2.0.zip -d ~/.local/share/typst/packages/local
+```
+
 The folder is `{data-dir}/typst/packages/local/obfs/0.2.0`, where
 `{data-dir}` is `$XDG_DATA_HOME` or `~/.local/share` on Linux,
 `~/Library/Application Support` on macOS and `%APPDATA%` on Windows. The
